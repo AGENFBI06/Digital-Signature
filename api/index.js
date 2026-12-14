@@ -1,5 +1,5 @@
 const path = require('path');
-const { createRequestHandler } = require('../server');
+const { createRequestHandler } = require('../src/app');
 
 const rootDir = path.resolve(__dirname, '..');
 const dbPath = process.env.DB_PATH || '/tmp/signflow.db';
