@@ -5,3 +5,4 @@ storage/*.db-wal
 .env
 *.log
 .vercel
+.env*
