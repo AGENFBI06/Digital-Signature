@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { createAppServer, createRequestHandler } = require('../server');
+const { VercelBlobStore } = require('../src/db');
 const { isValidDocId, isPdfBuffer, isDocxBuffer, sanitizeFilename } = require('../src/validators');
 
 function buildMinimalPdfBase64() {
@@ -271,5 +272,65 @@ describe('Digital Signature SQLite Server API', () => {
 
     const headRes = await fetch(`${baseUrl}/`, { method: 'HEAD' });
     assert.equal(headRes.status, 200);
+  });
+
+  it('persists and verifies documents via VercelBlobStore', async () => {
+    const mockBlobs = new Map();
+    const mockSdk = {
+      async put(pathname, body, opts) {
+        const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8');
+        mockBlobs.set(pathname, {
+          pathname,
+          buffer: buf,
+          contentType: opts.contentType,
+          uploadedAt: new Date(),
+        });
+        return { url: `https://blob.example.com/${pathname}`, pathname };
+      },
+      async get(pathname) {
+        const entry = mockBlobs.get(pathname);
+        if (!entry) return null;
+        return {
+          statusCode: 200,
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(entry.buffer));
+              controller.close();
+            },
+          }),
+          blob: { pathname, contentType: entry.contentType, size: entry.buffer.length },
+        };
+      },
+      async list({ prefix }) {
+        const blobs = [];
+        for (const [k, v] of mockBlobs.entries()) {
+          if (k.startsWith(prefix)) {
+            blobs.push({ pathname: k, uploadedAt: v.uploadedAt });
+          }
+        }
+        return { blobs };
+      },
+    };
+
+    const store = new VercelBlobStore('vercel_blob_rw_test_123', mockSdk);
+    const pdfBuf = Buffer.from(buildMinimalPdfBase64(), 'base64');
+    const saved = await store.saveDocument('DOC-20261214-BLOB0001', pdfBuf, {
+      docType: 'pdf',
+      originalFilename: 'blob-test.pdf',
+      signerName: 'Rina Putri',
+      signedAt: '2026-12-14T15:00:00.000Z',
+    });
+
+    assert.equal(saved.docId, 'DOC-20261214-BLOB0001');
+    const verified = await store.verifyIntegrity('DOC-20261214-BLOB0001');
+    assert.equal(verified.integrityValid, true);
+    assert.equal(verified.signerName, 'Rina Putri');
+
+    const fileRec = await store.getFileRecord('DOC-20261214-BLOB0001');
+    assert.equal(fileRec.buffer.equals(pdfBuf), true);
+
+    const recent = await store.listRecent(5);
+    assert.equal(recent.length, 1);
+    assert.equal(recent[0].docId, 'DOC-20261214-BLOB0001');
   });
 });

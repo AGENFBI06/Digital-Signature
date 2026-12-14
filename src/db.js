@@ -503,13 +503,158 @@ class TursoHttpStore {
   close() {}
 }
 
+function loadVercelBlob() {
+  try {
+    return require('@vercel/blob');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Vercel Blob persistent store for serverless deployments (shared across all instances).
+ */
+class VercelBlobStore {
+  constructor(token, blobSdk) {
+    this.token = token;
+    this.blobSdk = blobSdk;
+  }
+
+  metaKey(docId) {
+    return `signflow/meta/${docId}.json`;
+  }
+
+  fileKey(docId) {
+    return `signflow/files/${docId}.bin`;
+  }
+
+  async streamToBuffer(stream) {
+    const ab = await new Response(stream).arrayBuffer();
+    return Buffer.from(ab);
+  }
+
+  async saveDocument(docId, fileBuffer, metadata) {
+    const rec = normalizeMetadataInput(docId, fileBuffer, metadata);
+
+    await this.blobSdk.put(this.fileKey(docId), fileBuffer, {
+      access: 'public',
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: rec.mimeType,
+      token: this.token,
+    });
+
+    await this.blobSdk.put(this.metaKey(docId), JSON.stringify(rec), {
+      access: 'public',
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: 'application/json',
+      token: this.token,
+    });
+
+    return rec;
+  }
+
+  async getMetadata(docId) {
+    try {
+      const res = await this.blobSdk.get(this.metaKey(docId), {
+        access: 'public',
+        useCache: false,
+        token: this.token,
+      });
+      if (!res || res.statusCode !== 200 || !res.stream) return null;
+      const buf = await this.streamToBuffer(res.stream);
+      return JSON.parse(buf.toString('utf8'));
+    } catch (err) {
+      if (err?.name === 'BlobNotFoundError') return null;
+      throw err;
+    }
+  }
+
+  async getFileRecord(docId) {
+    const meta = await this.getMetadata(docId);
+    if (!meta) return null;
+    try {
+      const res = await this.blobSdk.get(this.fileKey(docId), {
+        access: 'public',
+        useCache: false,
+        token: this.token,
+      });
+      if (!res || res.statusCode !== 200 || !res.stream) return null;
+      const buffer = await this.streamToBuffer(res.stream);
+      return {
+        docId: meta.docId,
+        docType: meta.docType,
+        originalFilename: meta.originalFilename,
+        mimeType: meta.mimeType,
+        buffer,
+      };
+    } catch (err) {
+      if (err?.name === 'BlobNotFoundError') return null;
+      throw err;
+    }
+  }
+
+  async verifyIntegrity(docId) {
+    const [meta, fileRec] = await Promise.all([
+      this.getMetadata(docId),
+      this.getFileRecord(docId),
+    ]);
+    if (!meta || !fileRec) return null;
+    const currentHash = computeSha256(fileRec.buffer);
+    return {
+      ...meta,
+      integrityValid: currentHash === meta.signedHash,
+      currentHash,
+    };
+  }
+
+  async listRecent(limit = 15) {
+    const safeLimit = Math.max(1, Math.min(50, Number(limit) || 15));
+    const result = await this.blobSdk.list({
+      prefix: 'signflow/meta/',
+      limit: 50,
+      token: this.token,
+    });
+    const sorted = [...(result.blobs || [])]
+      .sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt))
+      .slice(0, safeLimit);
+
+    const items = await Promise.all(
+      sorted.map(async (entry) => {
+        try {
+          const res = await this.blobSdk.get(entry.pathname, {
+            access: 'public',
+            useCache: false,
+            token: this.token,
+          });
+          if (!res || res.statusCode !== 200 || !res.stream) return null;
+          const buf = await this.streamToBuffer(res.stream);
+          return JSON.parse(buf.toString('utf8'));
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    return items.filter(Boolean);
+  }
+
+  close() {}
+}
+
 class DocumentDatabase {
   constructor(dbPath) {
     this.dbPath = dbPath;
+    const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
+    const blobSdk = blobToken ? loadVercelBlob() : null;
     const tursoUrl = process.env.TURSO_DATABASE_URL;
     const tursoToken = process.env.TURSO_AUTH_TOKEN;
 
-    if (tursoUrl && tursoToken) {
+    if (blobToken && blobSdk) {
+      this.backend = new VercelBlobStore(blobToken, blobSdk);
+      this.mode = 'vercel-blob';
+    } else if (tursoUrl && tursoToken) {
       this.backend = new TursoHttpStore(tursoUrl, tursoToken);
       this.mode = 'turso';
     } else {
@@ -559,4 +704,4 @@ class DocumentDatabase {
   }
 }
 
-module.exports = { DocumentDatabase };
+module.exports = { DocumentDatabase, VercelBlobStore };
