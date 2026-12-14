@@ -118,9 +118,10 @@ function serveFile(res, filePath, publicRootDir, contentTypeOverride = null) {
     const contentType = contentTypeOverride || MIME_TYPES[ext] || 'application/octet-stream';
     res.writeHead(200, {
       'Content-Type': contentType,
+      'Content-Length': content.length,
       'X-Content-Type-Options': 'nosniff',
     });
-    res.end(content);
+    res.end(res._isHead ? undefined : content);
   });
 }
 
@@ -145,13 +146,17 @@ function createRequestHandler(options = {}) {
   const handler = async (req, res) => {
     try {
       const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-      const pathname = reqUrl.pathname;
+      const rewrittenPath = reqUrl.searchParams.get('__path');
+      const pathname = rewrittenPath || reqUrl.pathname;
+      const isHead = req.method === 'HEAD';
+      const isGetOrHead = req.method === 'GET' || isHead;
+      res._isHead = isHead;
 
-      if (req.method === 'GET' && pathname === '/api/health') {
+      if (isGetOrHead && pathname === '/api/health') {
         return sendJson(res, 200, { ok: true, database: db.mode, status: 'healthy' });
       }
 
-      if (req.method === 'GET' && pathname === '/api/server-info') {
+      if (isGetOrHead && pathname === '/api/server-info') {
         const lanIp = getLanIpv4Address();
         const hostHeader = req.headers.host || `localhost:${PORT}`;
         const portPart = hostHeader.includes(':') ? hostHeader.split(':')[1] : String(PORT);
@@ -267,7 +272,7 @@ function createRequestHandler(options = {}) {
       }
 
       const verifyMatch = pathname.match(/^\/verify\/([^/]+)$/);
-      if (req.method === 'GET' && verifyMatch) {
+      if (isGetOrHead && verifyMatch) {
         const docId = decodeURIComponent(verifyMatch[1]);
         if (!isValidDocId(docId)) {
           return sendError(res, 400, 'ID dokumen tidak valid.');
@@ -280,7 +285,7 @@ function createRequestHandler(options = {}) {
         );
       }
 
-      if (req.method === 'GET') {
+      if (isGetOrHead) {
         const decodedPath = decodeURIComponent(pathname);
         const relativePath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
         const candidatePath = path.join(publicDir, relativePath);

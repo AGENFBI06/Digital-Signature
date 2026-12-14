@@ -262,4 +262,14 @@ describe('Digital Signature SQLite Server API', () => {
     assert.equal(parsed.ok, true);
     assert.equal(parsed.document.docId, docId);
   });
+
+  it('supports Vercel rewrite __path query parameter and HEAD /', async () => {
+    const healthRes = await fetch(`${baseUrl}/api/index.js?__path=/api/health`);
+    assert.equal(healthRes.status, 200);
+    const healthBody = await healthRes.json();
+    assert.equal(healthBody.ok, true);
+
+    const headRes = await fetch(`${baseUrl}/`, { method: 'HEAD' });
+    assert.equal(headRes.status, 200);
+  });
 });
