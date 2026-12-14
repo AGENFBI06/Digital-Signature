@@ -1,0 +1,226 @@
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { pathToFileURL } = require('url');
+const { createAppServer } = require('../server');
+const { isValidDocId, isPdfBuffer, isDocxBuffer, sanitizeFilename } = require('../src/validators');
+
+function buildMinimalPdfBase64() {
+  const minimalPdf = [
+    '%PDF-1.4',
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >> endobj',
+    'xref',
+    '0 4',
+    '0000000000 65535 f ',
+    '0000000009 00000 n ',
+    '0000000058 00000 n ',
+    '0000000115 00000 n ',
+    'trailer << /Size 4 /Root 1 0 R >>',
+    'startxref',
+    '190',
+    '%%EOF',
+  ].join('\n');
+  return Buffer.from(minimalPdf, 'utf8').toString('base64');
+}
+
+function buildMinimalDocxBase64() {
+  // Valid ZIP local file header signature ("PK\x03\x04")
+  const header = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+  const payload = Buffer.from('mock-docx-content');
+  return Buffer.concat([header, payload]).toString('base64');
+}
+
+describe('Validators & Hashing', () => {
+  it('accepts valid docId and rejects traversal attempts', () => {
+    assert.equal(isValidDocId('DOC-20261214-ABCD1234'), true);
+    assert.equal(isValidDocId('../secret'), false);
+    assert.equal(isValidDocId('short'), false);
+    assert.equal(isValidDocId('bad/id/here'), false);
+  });
+
+  it('validates PDF and DOCX magic bytes and sanitizes filenames', () => {
+    assert.equal(isPdfBuffer(Buffer.from('%PDF-1.7\n...')), true);
+    assert.equal(isPdfBuffer(Buffer.from('NOT-A-PDF')), false);
+    assert.equal(isDocxBuffer(Buffer.from([0x50, 0x4b, 0x03, 0x04])), true);
+    assert.equal(isDocxBuffer(Buffer.from('%PDF-1.7')), false);
+    assert.equal(sanitizeFilename('kontrak <script>.docx', 'docx'), 'kontrak__script_.docx');
+  });
+
+  it('pureJsSha256Hex matches Node crypto sha256 on all input lengths', async () => {
+    const signerUrl = pathToFileURL(path.resolve(__dirname, '../public/js/pdf-signer.js')).href;
+    const { pureJsSha256Hex } = await import(signerUrl);
+
+    for (const sample of ['', 'abc', 'a'.repeat(55), 'b'.repeat(64), 'SignFlow Test! '.repeat(20)]) {
+      const buf = Buffer.from(sample, 'utf8');
+      const expected = crypto.createHash('sha256').update(buf).digest('hex');
+      assert.equal(pureJsSha256Hex(new Uint8Array(buf)), expected);
+    }
+  });
+});
+
+describe('Digital Signature SQLite Server API', () => {
+  let server;
+  let baseUrl;
+  let tempDir;
+  let dbPath;
+
+  before(async () => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'signflow-db-test-'));
+    dbPath = path.join(tempDir, 'test.db');
+    server = createAppServer({ dbPath });
+    await new Promise((resolve) => {
+      server.listen(0, '127.0.0.1', () => {
+        const { port } = server.address();
+        baseUrl = `http://127.0.0.1:${port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('returns healthy status and server info (respecting proxy headers)', async () => {
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const health = await healthRes.json();
+    assert.equal(health.database, 'sqlite');
+
+    const infoRes = await fetch(`${baseUrl}/api/server-info`, {
+      headers: {
+        'x-forwarded-proto': 'https',
+        'x-forwarded-host': 'ttd.contoh.com',
+      },
+    });
+    assert.equal(infoRes.status, 200);
+    const info = await infoRes.json();
+    assert.equal(info.requestOrigin, 'https://ttd.contoh.com');
+  });
+
+  it('rejects invalid PDF and invalid DOCX uploads with 400', async () => {
+    const badPdf = await fetch(`${baseUrl}/api/documents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metadata: {
+          docId: 'DOC-20261214-BADPDF01',
+          docType: 'pdf',
+          signerName: 'Budi Santoso',
+          originalFilename: 'test.pdf',
+        },
+        fileBase64: Buffer.from('not-a-pdf').toString('base64'),
+      }),
+    });
+    assert.equal(badPdf.status, 400);
+
+    const badDocx = await fetch(`${baseUrl}/api/documents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metadata: {
+          docId: 'DOC-20261214-BADDOCX1',
+          docType: 'docx',
+          signerName: 'Budi Santoso',
+          originalFilename: 'test.docx',
+        },
+        fileBase64: Buffer.from('not-a-docx').toString('base64'),
+      }),
+    });
+    assert.equal(badDocx.status, 400);
+  });
+
+  it('stores signed PDF in SQLite, verifies integrity, and detects DB tampering', async () => {
+    const docId = 'DOC-20261214-VALIDPDF';
+    const postRes = await fetch(`${baseUrl}/api/documents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metadata: {
+          docId,
+          docType: 'pdf',
+          signerName: 'Andi Wijaya',
+          originalFilename: 'Kontrak_Kerja.pdf',
+          signedAt: '2026-12-14T12:00:00.000Z',
+          qrMode: 'verify',
+          pageCount: 1,
+          signatureCount: 1,
+        },
+        fileBase64: buildMinimalPdfBase64(),
+      }),
+    });
+
+    assert.equal(postRes.status, 201);
+    const created = await postRes.json();
+    assert.equal(created.ok, true);
+    assert.equal(created.filePath, `/api/documents/${docId}/file`);
+
+    const metaRes = await fetch(`${baseUrl}/api/documents/${docId}`);
+    assert.equal(metaRes.status, 200);
+    const metaBody = await metaRes.json();
+    assert.equal(metaBody.document.integrityValid, true);
+    assert.equal(metaBody.document.docType, 'pdf');
+
+    const fileRes = await fetch(`${baseUrl}/api/documents/${docId}/file`);
+    assert.equal(fileRes.status, 200);
+    assert.equal(fileRes.headers.get('content-type'), 'application/pdf');
+
+    // Simulate tampering of stored BLOB directly in SQLite
+    server._db.db
+      .prepare('UPDATE documents SET file_blob = ? WHERE doc_id = ?')
+      .run(Buffer.from('%PDF-tampered'), docId);
+
+    const tamperedRes = await fetch(`${baseUrl}/api/documents/${docId}`);
+    const tamperedBody = await tamperedRes.json();
+    assert.equal(tamperedBody.document.integrityValid, false);
+  });
+
+  it('stores signed Word (.docx) in SQLite and serves it with DOCX MIME type', async () => {
+    const docId = 'DOC-20261214-WORDDOC1';
+    const postRes = await fetch(`${baseUrl}/api/documents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metadata: {
+          docId,
+          docType: 'docx',
+          signerName: 'Siti Aminah',
+          originalFilename: 'Surat_Tugas.docx',
+          signedAt: '2026-12-14T12:05:00.000Z',
+          qrMode: 'verify',
+          pageCount: 1,
+          signatureCount: 1,
+        },
+        fileBase64: buildMinimalDocxBase64(),
+      }),
+    });
+
+    assert.equal(postRes.status, 201);
+    const created = await postRes.json();
+    assert.equal(created.document.docType, 'docx');
+
+    const fileRes = await fetch(`${baseUrl}/api/documents/${docId}/file`);
+    assert.equal(fileRes.status, 200);
+    assert.equal(
+      fileRes.headers.get('content-type'),
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    );
+
+    const verifyRes = await fetch(`${baseUrl}/verify/${docId}`);
+    assert.equal(verifyRes.status, 200);
+  });
+
+  it('blocks path traversal on API and static routes', async () => {
+    const apiRes = await fetch(`${baseUrl}/api/documents/..%2F..%2Fetc/file`);
+    assert.equal(apiRes.status, 400);
+
+    const staticRes = await fetch(`${baseUrl}/..%2Fpackage.json`);
+    assert.equal(staticRes.status, 403);
+  });
+});

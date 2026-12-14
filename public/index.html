@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SignFlow — Tanda Tangan Digital PDF &amp; Word + QR</title>
+
+  <!-- Google Fonts: Plus Jakarta Sans + 5 Handwriting Signature Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Caveat:wght@600;700&family=Dancing+Script:wght@600;700&family=Great+Vibes&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eff6ff',
+              100: '#dbeafe',
+              500: '#3b82f6',
+              600: '#2563eb',
+              700: '#1d4ed8',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Libraries: pdf-lib, pdf.js, jszip, docx-preview, signature_pad, qrcode-generator -->
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+  <script>
+    if (!window.PDFLib) document.write('<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"><\/script>');
+    if (!window.pdfjsLib) document.write('<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"><\/script>');
+    if (!window.JSZip) document.write('<script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"><\/script>');
+    if (!window.docx) document.write('<script src="https://unpkg.com/docx-preview@0.3.3/dist/docx-preview.min.js"><\/script>');
+    if (!window.SignaturePad) document.write('<script src="https://unpkg.com/signature_pad@4.1.7/dist/signature_pad.umd.min.js"><\/script>');
+    if (!window.qrcode) document.write('<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"><\/script>');
+  </script>
+
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-900 antialiased">
+  <!-- Top SaaS Navigation Bar -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shadow-blue-600/20 shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 7.125L18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-slate-900 tracking-tight text-base sm:text-lg">SignFlow</span>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+              PDF &amp; Word • QR Verified
+            </span>
+          </div>
+          <p id="headerDocName" class="text-xs text-slate-500 truncate">Belum ada dokumen PDF / Word yang diunggah</p>
+        </div>
+      </div>
+
+      <!-- Step Progress Indicator (Desktop) -->
+      <nav aria-label="Progress" class="hidden lg:flex items-center gap-2 text-xs font-medium">
+        <div id="stepBadge1" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+          <span class="w-4 h-4 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">1</span>
+          <span>Unggah PDF / Word</span>
+        </div>
+        <span class="text-slate-300">/</span>
+        <div id="stepBadge2" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">
+          <span class="w-4 h-4 rounded-full bg-slate-300 text-white flex items-center justify-center text-[10px] font-bold">2</span>
+          <span>Tanda Tangan &amp; Tempatkan</span>
+        </div>
+        <span class="text-slate-300">/</span>
+        <div id="stepBadge3" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">
+          <span class="w-4 h-4 rounded-full bg-slate-300 text-white flex items-center justify-center text-[10px] font-bold">3</span>
+          <span>Unduh &amp; Scan QR</span>
+        </div>
+      </nav>
+
+      <!-- Header Actions -->
+      <div class="flex items-center gap-2">
+        <button
+          id="btnHistory"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 transition shadow-xs"
+        >
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span class="hidden sm:inline">Riwayat</span>
+        </button>
+
+        <button
+          id="btnTopFinalize"
+          type="button"
+          disabled
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed transition shadow-sm"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span>Selesaikan &amp; Unduh</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace Layout -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-4rem)]">
+    <!-- Left Sidebar: Document & Signature Tools -->
+    <aside class="lg:col-span-3 xl:col-span-3 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 p-4 sm:p-5 flex flex-col gap-5">
+      <!-- Document Section -->
+      <section>
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">1. Dokumen (PDF / Word)</h2>
+          <div class="flex items-center gap-2">
+            <button id="btnSamplePdf" type="button" class="text-[11px] font-semibold text-blue-600 hover:underline">
+              Contoh PDF
+            </button>
+            <span class="text-slate-300">|</span>
+            <button id="btnSampleWord" type="button" class="text-[11px] font-semibold text-indigo-600 hover:underline">
+              Contoh Word
+            </button>
+          </div>
+        </div>
+
+        <input
+          id="docFileInput"
+          type="file"
+          accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          class="hidden"
+        />
+        <button
+          id="btnUploadDoc"
+          type="button"
+          class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50/50 hover:border-blue-300 text-sm font-semibold text-slate-700 transition"
+        >
+          <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+          </svg>
+          <span id="uploadBtnLabel">Unggah PDF atau Word (.docx)</span>
+        </button>
+
+        <div id="docSummaryCard" class="hidden mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span id="docSummaryName" class="font-semibold text-slate-800 truncate">dokumen.pdf</span>
+            <span id="docSummaryTypeBadge" class="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-700 font-semibold shrink-0">PDF</span>
+          </div>
+          <div class="flex items-center justify-between text-slate-500">
+            <span id="docSummarySize">0 KB • 1 hal</span>
+            <span class="text-emerald-600 font-medium flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Siap
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <hr class="border-slate-100" />
+
+      <!-- Signature Library Section -->
+      <section class="flex-1 flex flex-col min-h-0">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">2. Tanda Tangan</h2>
+          <span id="sigCountBadge" class="text-[11px] text-slate-400 font-medium">0 tersimpan</span>
+        </div>
+
+        <button
+          id="btnOpenSigModal"
+          type="button"
+          class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition shadow-sm"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+          </svg>
+          <span>Buat Tanda Tangan Baru</span>
+        </button>
+
+        <p class="mt-2 text-[11px] text-slate-500 leading-relaxed">
+          Gambar manual, ketik nama tulisan tangan, atau unggah PNG transparan.
+        </p>
+
+        <div id="signatureLibrary" class="mt-3 space-y-2.5 overflow-y-auto max-h-60 pr-1">
+          <div id="emptySigLibrary" class="p-4 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-400">
+            Belum ada tanda tangan. Klik tombol di atas untuk membuat tanda tangan.
+          </div>
+        </div>
+      </section>
+
+      <hr class="border-slate-100" />
+
+      <!-- QR + Name Stamp Placement -->
+      <section>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">3. Stempel QR &amp; Nama</h2>
+          <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">Scannable</span>
+        </div>
+
+        <button
+          id="btnAddQrStamp"
+          type="button"
+          disabled
+          class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 text-blue-700 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-xs sm:text-sm font-semibold transition"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 14.625h2.25v2.25H13.5v-2.25zm4.5 0h2.25v2.25H18v-2.25zm-4.5 4.5h2.25v2.25H13.5v-2.25zm2.25-2.25h2.25v2.25h-2.25v-2.25zm2.25 2.25h2.25v2.25H18v-2.25z" />
+          </svg>
+          <span>Tempatkan QR &amp; Nama di Halaman</span>
+        </button>
+        <p class="mt-2 text-[11px] text-slate-500 leading-relaxed">
+          Geser &amp; ubah ukuran Kode QR beserta nama penandatangan langsung di atas dokumen PDF atau Word.
+        </p>
+      </section>
+    </aside>
+
+    <!-- Center Workspace: Interactive PDF & Word Preview -->
+    <section class="lg:col-span-6 xl:col-span-6 workspace-grid flex flex-col relative min-h-[540px] lg:max-h-[calc(100vh-4rem)]">
+      <div id="docToolbar" class="hidden sticky top-3 z-20 mx-auto mt-3 px-3 py-1.5 bg-white/95 backdrop-blur border border-slate-200 rounded-full shadow-md flex items-center gap-1.5 text-xs">
+        <button id="btnPrevPage" type="button" title="Halaman Sebelumnya" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-600 disabled:opacity-40">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+          </svg>
+        </button>
+        <span class="px-2 font-semibold text-slate-700">
+          Hal <span id="currentPageLabel">1</span> / <span id="totalPagesLabel">1</span>
+        </span>
+        <button id="btnNextPage" type="button" title="Halaman Berikutnya" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-600 disabled:opacity-40">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+          </svg>
+        </button>
+
+        <span class="h-4 w-px bg-slate-200 mx-1"></span>
+
+        <button id="btnZoomOut" type="button" title="Perkecil" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-600">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 12h-15" />
+          </svg>
+        </button>
+        <span id="zoomLabel" class="w-12 text-center font-semibold text-slate-700">100%</span>
+        <button id="btnZoomIn" type="button" title="Perbesar" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-600">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Empty State Dropzone -->
+      <div id="docEmptyState" class="flex-1 flex items-center justify-center p-6 sm:p-10">
+        <div
+          id="docDropzone"
+          class="max-w-lg w-full bg-white rounded-2xl border-2 border-dashed border-slate-300 hover:border-blue-400 p-8 sm:p-10 text-center transition shadow-sm"
+        >
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4">
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m6.75 12l-3-3m0 0l-3 3m3-3v6m-1.5-15H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+            </svg>
+          </div>
+          <h3 class="text-lg font-bold text-slate-900">Unggah Dokumen PDF atau Word (.docx)</h3>
+          <p class="mt-1.5 text-sm text-slate-500">
+            Seret &amp; lepas file <strong>.pdf</strong> atau <strong>.docx</strong> ke area ini (maks. 25 MB).
+          </p>
+          <div class="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              id="btnEmptyUpload"
+              type="button"
+              class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition shadow-sm"
+            >
+              Pilih File PDF / Word
+            </button>
+            <button
+              id="btnEmptySamplePdf"
+              type="button"
+              class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition"
+            >
+              Contoh PDF
+            </button>
+            <button
+              id="btnEmptySampleWord"
+              type="button"
+              class="px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-sm font-semibold transition"
+            >
+              Contoh Word
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scrollable Pages Container -->
+      <div id="docScrollContainer" class="hidden flex-1 overflow-auto p-4 sm:p-8 flex flex-col items-center gap-6"></div>
+    </section>
+
+    <!-- Right Sidebar: Signer Name, Metadata & QR Options (NO extra certificate page) -->
+    <aside class="lg:col-span-3 xl:col-span-3 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 p-4 sm:p-5 flex flex-col gap-5 lg:overflow-y-auto lg:max-h-[calc(100vh-4rem)]">
+      <section class="space-y-3.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Identitas &amp; QR</h2>
+          <span class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+            Database SQLite
+          </span>
+        </div>
+
+        <div>
+          <label for="signerNameInput" class="block text-xs font-semibold text-slate-700 mb-1">
+            Nama Penandatangan <span class="text-rose-500">*</span>
+          </label>
+          <input
+            id="signerNameInput"
+            type="text"
+            placeholder="Contoh: Budi Santoso"
+            class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+          />
+          <p class="mt-1 text-[11px] text-slate-400">Nama ini tampil di bawah QR &amp; tanda tangan.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
+          <div>
+            <label for="signerTitleInput" class="block text-xs font-semibold text-slate-700 mb-1">
+              Jabatan <span class="text-slate-400 font-normal">(opsional)</span>
+            </label>
+            <input
+              id="signerTitleInput"
+              type="text"
+              placeholder="Contoh: Direktur Operasional"
+              class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+            />
+          </div>
+          <div>
+            <label for="signerEmailInput" class="block text-xs font-semibold text-slate-700 mb-1">
+              Email <span class="text-slate-400 font-normal">(opsional)</span>
+            </label>
+            <input
+              id="signerEmailInput"
+              type="email"
+              placeholder="nama@perusahaan.com"
+              class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+            />
+          </div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-500">ID Dokumen Unik</span>
+            <button id="btnRegenerateDocId" type="button" class="text-blue-600 hover:underline font-medium">Acak Ulang</button>
+          </div>
+          <div id="docIdPreview" class="font-mono text-[11px] font-semibold text-slate-800 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 break-all">
+            DOC-...
+          </div>
+          <div class="flex items-center justify-between pt-1">
+            <span class="text-slate-500">Timestamp</span>
+            <span id="timestampPreview" class="font-medium text-slate-700">-</span>
+          </div>
+        </div>
+      </section>
+
+      <hr class="border-slate-100" />
+
+      <!-- Clean QR & Name Options (NO extra certificate page) -->
+      <section class="space-y-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Pengaturan QR &amp; Nama</h2>
+
+        <label class="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+          <input id="optSignatureCaption" type="checkbox" checked class="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+          <span>Tampilkan <strong>nama penandatangan</strong> di bawah tanda tangan</span>
+        </label>
+
+        <label class="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+          <input id="optAutoQr" type="checkbox" checked class="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+          <span>Otomatis sematkan <strong>QR &amp; Nama</strong> di pojok dokumen jika belum ditempatkan manual</span>
+        </label>
+
+        <div class="p-3 rounded-xl bg-blue-50/60 border border-blue-100 space-y-2.5">
+          <div>
+            <div class="flex items-center justify-between">
+              <label for="qrBaseUrlInput" class="text-xs font-semibold text-slate-700">URL Server / Hosting untuk QR</label>
+              <button id="btnResetQrBaseUrl" type="button" class="text-[11px] font-medium text-blue-600 hover:underline">Auto</button>
+            </div>
+            <input
+              id="qrBaseUrlInput"
+              type="url"
+              placeholder="https://domain-anda.com"
+              class="mt-1 w-full px-2.5 py-1.5 rounded-lg bg-white border border-blue-200 text-xs font-mono text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+            />
+            <p class="mt-1 text-[11px] text-slate-500 leading-snug">
+              Otomatis memakai domain hosting saat online, atau IP Wi-Fi saat lokal agar bisa di-scan di device lain.
+            </p>
+          </div>
+
+          <div>
+            <label for="qrModeSelect" class="block text-xs font-semibold text-slate-700 mb-1">Hasil Saat QR Di-scan</label>
+            <select
+              id="qrModeSelect"
+              class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-blue-200 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+            >
+              <option value="verify">Halaman Pratinjau Dokumen + Unduh (Disarankan)</option>
+              <option value="raw">Langsung Unduh / Buka File Asli</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="text-xs text-slate-500 flex items-center justify-between px-1">
+        <span>Elemen terpasang:</span>
+        <span id="placedItemsCount" class="font-semibold text-slate-800">0 item</span>
+      </section>
+
+      <div class="mt-auto pt-2">
+        <button
+          id="btnFinalizeDoc"
+          type="button"
+          disabled
+          class="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm shadow-blue-600/20 transition"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+          </svg>
+          <span>Tandatangani &amp; Unduh Dokumen</span>
+        </button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Signature Creation Studio Modal (3 Modes) -->
+  <div id="signatureModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Buat Tanda Tangan Digital</h3>
+          <p class="text-xs text-slate-500">Pilih metode pembuatan tanda tangan yang Anda inginkan</p>
+        </div>
+        <button id="btnCloseSigModal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="px-6 pt-4">
+        <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl text-xs font-semibold">
+          <button type="button" data-sig-tab="draw" class="sig-tab-btn py-2 px-3 rounded-lg bg-white text-slate-900 shadow-xs transition">
+            Gambar Manual
+          </button>
+          <button type="button" data-sig-tab="type" class="sig-tab-btn py-2 px-3 rounded-lg text-slate-500 hover:text-slate-900 transition">
+            Ketik Nama
+          </button>
+          <button type="button" data-sig-tab="upload" class="sig-tab-btn py-2 px-3 rounded-lg text-slate-500 hover:text-slate-900 transition">
+            Unggah PNG
+          </button>
+        </div>
+      </div>
+
+      <div class="p-6">
+        <div id="sigTabDraw" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold text-slate-600">Warna Tinta:</span>
+              <button type="button" data-ink-color="#0f172a" class="ink-color-btn w-6 h-6 rounded-full bg-slate-900 ring-2 ring-offset-2 ring-blue-500" title="Hitam"></button>
+              <button type="button" data-ink-color="#1d4ed8" class="ink-color-btn w-6 h-6 rounded-full bg-blue-700" title="Biru Tinta"></button>
+              <button type="button" data-ink-color="#dc2626" class="ink-color-btn w-6 h-6 rounded-full bg-red-600" title="Merah"></button>
+              <button type="button" data-ink-color="#047857" class="ink-color-btn w-6 h-6 rounded-full bg-emerald-700" title="Hijau"></button>
+              <input id="customInkColor" type="color" value="#0f172a" class="w-6 h-6 rounded cursor-pointer border border-slate-200" title="Warna Kustom" />
+            </div>
+
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold text-slate-600">Ketebalan:</span>
+              <input id="inkThicknessRange" type="range" min="1" max="8" step="0.5" value="2.5" class="w-24 accent-blue-600" />
+              <span id="inkThicknessLabel" class="text-xs font-mono text-slate-700 w-8">2.5px</span>
+            </div>
+          </div>
+
+          <div class="relative rounded-xl border-2 border-dashed border-slate-300 checkerboard-bg overflow-hidden">
+            <canvas id="drawCanvas" class="w-full h-56 block cursor-crosshair touch-none"></canvas>
+            <div class="pointer-events-none absolute inset-x-8 bottom-8 border-b border-slate-300/80"></div>
+            <span class="pointer-events-none absolute bottom-2 left-4 text-[11px] text-slate-400">
+              Goreskan tanda tangan Anda di atas garis
+            </span>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <button id="btnDrawUndo" type="button" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                Undo
+              </button>
+              <button id="btnDrawClear" type="button" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-rose-600 hover:bg-rose-50">
+                Bersihkan
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="sigTabType" class="hidden space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label for="typedSigInput" class="block text-xs font-semibold text-slate-700 mb-1">Ketik Nama / Inisial</label>
+              <input
+                id="typedSigInput"
+                type="text"
+                placeholder="Ketik nama lengkap Anda..."
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Warna Tinta</label>
+              <div class="flex items-center gap-2 h-10">
+                <button type="button" data-type-color="#0f172a" class="type-color-btn w-7 h-7 rounded-full bg-slate-900 ring-2 ring-offset-2 ring-blue-500"></button>
+                <button type="button" data-type-color="#1d4ed8" class="type-color-btn w-7 h-7 rounded-full bg-blue-700"></button>
+                <button type="button" data-type-color="#047857" class="type-color-btn w-7 h-7 rounded-full bg-emerald-700"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-60 overflow-y-auto pr-1" id="fontChoiceGrid"></div>
+        </div>
+
+        <div id="sigTabUpload" class="hidden space-y-4">
+          <input id="sigImageInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+          <div
+            id="sigUploadDropzone"
+            class="rounded-xl border-2 border-dashed border-slate-300 hover:border-blue-400 p-6 text-center cursor-pointer transition bg-slate-50/70"
+          >
+            <p class="text-sm font-semibold text-slate-700">Klik atau seret gambar tanda tangan (PNG Transparan)</p>
+            <p class="text-xs text-slate-500 mt-1">Mendukung PNG transparan, JPG, atau WebP</p>
+          </div>
+
+          <label class="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+            <input id="optRemoveWhiteBg" type="checkbox" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+            <span>Hapus latar belakang putih secara otomatis (jadikan transparan)</span>
+          </label>
+
+          <div id="uploadSigPreviewBox" class="hidden rounded-xl border border-slate-200 checkerboard-bg p-4 flex items-center justify-center h-40">
+            <img id="uploadSigPreviewImg" alt="Pratinjau Tanda Tangan" class="max-h-32 object-contain" />
+          </div>
+        </div>
+      </div>
+
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5">
+        <button id="btnCancelSigModal" type="button" class="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50">
+          Batal
+        </button>
+        <button id="btnSaveSignature" type="button" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition">
+          Simpan &amp; Gunakan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Success & Live QR Scan Modal -->
+  <div id="successModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden">
+      <div class="p-6 text-center border-b border-slate-100">
+        <div class="w-12 h-12 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-3">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+          </svg>
+        </div>
+        <h3 class="text-lg font-bold text-slate-900">Dokumen Berhasil Ditandatangani!</h3>
+        <p class="text-xs text-slate-500 mt-1">
+          Dokumen hasil telah diunduh dan tersimpan di database untuk scan Kode QR.
+        </p>
+      </div>
+
+      <div class="p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+          <div id="resultQrPreview" class="p-2 bg-white rounded-xl border border-slate-200 shrink-0"></div>
+          <div class="text-left space-y-1.5 min-w-0 flex-1">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700">
+              Scan dengan HP / Device Lain
+            </span>
+            <p class="text-xs text-slate-600">
+              Scan Kode QR di samping (atau di dalam dokumen) untuk langsung membuka &amp; mengunduh hasil dokumen.
+            </p>
+            <div class="text-[11px] font-mono text-slate-500 break-all" id="resultQrUrlText"></div>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-500">ID Dokumen:</span>
+            <span id="resultDocId" class="font-mono font-semibold text-slate-800"></span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-500">Penandatangan:</span>
+            <span id="resultSigner" class="font-semibold text-slate-800"></span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-slate-500">SHA-256:</span>
+            <span id="resultHash" class="font-mono text-[11px] text-slate-600 truncate max-w-[240px]"></span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <a
+            id="resultVerifyLink"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition"
+          >
+            Lihat Hasil QR
+          </a>
+          <a
+            id="resultDownloadAgain"
+            href="#"
+            download
+            class="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold transition"
+          >
+            Unduh Ulang Dokumen
+          </a>
+        </div>
+      </div>
+
+      <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end">
+        <button id="btnCloseSuccessModal" type="button" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-200/70 transition">
+          Tutup
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recent Documents History Modal -->
+  <div id="historyModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-xl w-full overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Riwayat Dokumen (Database)</h3>
+          <p class="text-xs text-slate-500">Dokumen PDF &amp; Word yang tersimpan dan siap di-scan</p>
+        </div>
+        <button id="btnCloseHistoryModal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div id="historyListContainer" class="p-6 max-h-96 overflow-y-auto space-y-3"></div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

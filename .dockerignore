@@ -1,0 +1,7 @@
+storage/
+*.db
+*.db-wal
+*.db-shm
+.env
+node_modules/
+tests/

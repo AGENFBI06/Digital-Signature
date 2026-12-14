@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hasil Dokumen QR — SignFlow</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js"></script>
+  <script>
+    if (!window.pdfjsLib) document.write('<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"><\/script>');
+    if (!window.JSZip) document.write('<script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"><\/script>');
+    if (!window.docx) document.write('<script src="https://unpkg.com/docx-preview@0.3.3/dist/docx-preview.min.js"><\/script>');
+  </script>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+      <a href="/" class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <span class="font-bold text-slate-900 tracking-tight">SignFlow</span>
+      </a>
+      <a href="/" class="text-xs font-semibold text-blue-600 hover:text-blue-700">
+        + Tandatangani Dokumen Baru
+      </a>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div id="verifyLoading" class="bg-white rounded-2xl border border-slate-200 p-8 text-center">
+      <div class="w-8 h-8 mx-auto border-2 border-blue-600 border-t-transparent rounded-full animate-spin mb-3"></div>
+      <p class="text-sm font-medium text-slate-600">Memuat dokumen dari database...</p>
+    </div>
+
+    <div id="verifyError" class="hidden bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-3">
+      <div class="w-12 h-12 mx-auto rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+        </svg>
+      </div>
+      <h1 class="text-lg font-bold text-slate-900">Dokumen Tidak Ditemukan</h1>
+      <p id="verifyErrorMessage" class="text-sm text-slate-500">ID dokumen tidak valid atau belum tersimpan di database.</p>
+    </div>
+
+    <div id="verifyContent" class="hidden space-y-6">
+      <section class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div id="statusBanner" class="px-5 py-4 bg-emerald-50 border-b border-emerald-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div id="statusIconWrap" class="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+              </svg>
+            </div>
+            <div>
+              <h1 id="statusTitle" class="text-base font-bold text-emerald-950">Dokumen Sah &amp; Terverifikasi</h1>
+              <p id="statusSubtitle" class="text-xs text-emerald-700">
+                Ditandatangani oleh <strong id="bannerSignerName">-</strong>
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <a
+              id="btnOpenRawFile"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
+            >
+              Buka File Asli
+            </a>
+            <a
+              id="btnDownloadVerifiedFile"
+              href="#"
+              download
+              class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition"
+            >
+              Unduh Dokumen
+            </a>
+          </div>
+        </div>
+
+        <div class="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <span class="text-slate-500 block">Penandatangan</span>
+            <span id="metaSigner" class="font-semibold text-slate-900 mt-0.5 block">-</span>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <span class="text-slate-500 block">Nama Dokumen</span>
+            <span id="metaFilename" class="font-semibold text-slate-900 mt-0.5 block break-all">-</span>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <span class="text-slate-500 block">Waktu Tanda Tangan</span>
+            <span id="metaTimestamp" class="font-semibold text-slate-900 mt-0.5 block">-</span>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <span class="text-slate-500 block">ID Dokumen</span>
+            <span id="metaDocId" class="font-mono font-semibold text-slate-900 mt-0.5 block">-</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-800">Pratinjau Dokumen Hasil Tanda Tangan</h2>
+          <span id="docPageBadge" class="text-xs font-medium text-slate-500">Memuat halaman...</span>
+        </div>
+
+        <div id="verifyPreviewContainer" class="workspace-grid rounded-2xl border border-slate-200 p-4 sm:p-6 flex flex-col items-center gap-5"></div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="/js/verify.js"></script>
+</body>
+</html>

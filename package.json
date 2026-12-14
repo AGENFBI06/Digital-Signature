@@ -1,0 +1,23 @@
+{
+  "name": "digital-signature-app",
+  "version": "1.1.0",
+  "description": "Modern Full-Stack Digital Signature Web Application (PDF & Word DOCX) with SQLite database, interactive placement, and scannable QR verification.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test tests/server.test.js"
+  },
+  "keywords": [
+    "digital-signature",
+    "pdf",
+    "docx",
+    "word",
+    "sqlite",
+    "qrcode"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
