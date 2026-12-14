@@ -1,16 +1,15 @@
 const path = require('path');
-const { createAppServer } = require('../server');
+const { createRequestHandler } = require('../server');
 
 const rootDir = path.resolve(__dirname, '..');
 const dbPath = process.env.DB_PATH || '/tmp/signflow.db';
 const publicDir = path.join(rootDir, 'public');
 
-let appServer;
+let requestHandler;
 
-module.exports = function handler(req, res) {
-  if (!appServer) {
-    appServer = createAppServer({ dbPath, publicDir });
+module.exports = async function handler(req, res) {
+  if (!requestHandler) {
+    requestHandler = createRequestHandler({ dbPath, publicDir });
   }
-
-  appServer.emit('request', req, res);
+  return requestHandler(req, res);
 };

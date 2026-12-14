@@ -81,6 +81,23 @@ function readRequestBody(req, maxBytes) {
   });
 }
 
+async function parseJsonPayload(req, maxBytes) {
+  // Vercel @vercel/node often pre-parses JSON into req.body
+  if (req.body !== undefined) {
+    if (Buffer.isBuffer(req.body)) {
+      return JSON.parse(req.body.toString('utf8'));
+    }
+    if (typeof req.body === 'string') {
+      return JSON.parse(req.body);
+    }
+    if (typeof req.body === 'object' && req.body !== null) {
+      return req.body;
+    }
+  }
+  const rawBody = await readRequestBody(req, maxBytes);
+  return JSON.parse(rawBody.toString('utf8'));
+}
+
 function serveFile(res, filePath, publicRootDir, contentTypeOverride = null) {
   const resolved = path.resolve(filePath);
   const publicRoot = path.resolve(publicRootDir);
@@ -121,22 +138,20 @@ function resolvePublicOrigin(req) {
   return `${protoHeader}://${hostHeader}`;
 }
 
-function createAppServer(options = {}) {
+function createRequestHandler(options = {}) {
   const dbPath = options.dbPath || DB_PATH;
   const publicDir = options.publicDir || PUBLIC_DIR;
   const db = new DocumentDatabase(dbPath);
 
-  const server = http.createServer(async (req, res) => {
+  const handler = async (req, res) => {
     try {
       const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
       const pathname = reqUrl.pathname;
 
-      // Health check endpoint for cloud hosting
       if (req.method === 'GET' && pathname === '/api/health') {
-        return sendJson(res, 200, { ok: true, database: 'sqlite', status: 'healthy' });
+        return sendJson(res, 200, { ok: true, database: db.mode, status: 'healthy' });
       }
 
-      // Server network / hosting origin info for QR URL detection
       if (req.method === 'GET' && pathname === '/api/server-info') {
         const lanIp = getLanIpv4Address();
         const hostHeader = req.headers.host || `localhost:${PORT}`;
@@ -154,22 +169,23 @@ function createAppServer(options = {}) {
           requestOrigin,
           recommendedQrOrigin: PUBLIC_BASE_URL || (isLocalHost ? lanOrigin : requestOrigin),
           isHosted: Boolean(PUBLIC_BASE_URL) || !isLocalHost,
+          databaseMode: db.mode,
         });
       }
 
-      // List recently signed documents from SQLite database
       if (req.method === 'GET' && pathname === '/api/documents') {
-        const items = db.listRecent(15);
+        const items = await db.listRecent(15);
         return sendJson(res, 200, { ok: true, documents: items });
       }
 
-      // Store signed PDF or DOCX into SQLite database
       if (req.method === 'POST' && pathname === '/api/documents') {
-        const rawBody = await readRequestBody(req, MAX_UPLOAD_BYTES + 2 * 1024 * 1024);
         let payload;
         try {
-          payload = JSON.parse(rawBody.toString('utf8'));
-        } catch {
+          payload = await parseJsonPayload(req, MAX_UPLOAD_BYTES + 2 * 1024 * 1024);
+        } catch (err) {
+          if (err.statusCode === 413) {
+            return sendError(res, 413, err.message);
+          }
           return sendError(res, 400, 'Format JSON tidak valid.');
         }
 
@@ -198,7 +214,7 @@ function createAppServer(options = {}) {
           return sendError(res, 400, 'File bukan dokumen Word (.docx) yang valid.');
         }
 
-        const saved = db.saveDocument(validation.data.docId, fileBuffer, validation.data);
+        const saved = await db.saveDocument(validation.data.docId, fileBuffer, validation.data);
 
         return sendJson(res, 201, {
           ok: true,
@@ -209,28 +225,26 @@ function createAppServer(options = {}) {
         });
       }
 
-      // Document metadata + SHA-256 integrity check
       const metaMatch = pathname.match(/^\/api\/documents\/([^/]+)$/);
       if (req.method === 'GET' && metaMatch) {
         const docId = decodeURIComponent(metaMatch[1]);
         if (!isValidDocId(docId)) {
           return sendError(res, 400, 'ID dokumen tidak valid.');
         }
-        const record = db.verifyIntegrity(docId);
+        const record = await db.verifyIntegrity(docId);
         if (!record) {
           return sendError(res, 404, 'Dokumen tidak ditemukan.');
         }
         return sendJson(res, 200, { ok: true, document: record });
       }
 
-      // Serve signed PDF or DOCX from SQLite database (/file or legacy /pdf)
       const fileMatch = pathname.match(/^\/api\/documents\/([^/]+)\/(?:file|pdf)$/);
       if (req.method === 'GET' && fileMatch) {
         const docId = decodeURIComponent(fileMatch[1]);
         if (!isValidDocId(docId)) {
           return sendError(res, 400, 'ID dokumen tidak valid.');
         }
-        const fileRecord = db.getFileRecord(docId);
+        const fileRecord = await db.getFileRecord(docId);
         if (!fileRecord) {
           return sendError(res, 404, 'Dokumen tidak ditemukan.');
         }
@@ -253,7 +267,6 @@ function createAppServer(options = {}) {
         return sendError(res, 404, 'Endpoint API tidak ditemukan.');
       }
 
-      // QR Verification Page route (/verify/<docId>)
       const verifyMatch = pathname.match(/^\/verify\/([^/]+)$/);
       if (req.method === 'GET' && verifyMatch) {
         const docId = decodeURIComponent(verifyMatch[1]);
@@ -268,7 +281,6 @@ function createAppServer(options = {}) {
         );
       }
 
-      // Static files in /public
       if (req.method === 'GET') {
         const decodedPath = decodeURIComponent(pathname);
         const relativePath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
@@ -281,17 +293,23 @@ function createAppServer(options = {}) {
       const status = err.statusCode || 500;
       return sendError(res, status, err.message || 'Terjadi kesalahan server.');
     }
-  });
+  };
 
+  handler._db = db;
+  return handler;
+}
+
+function createAppServer(options = {}) {
+  const handler = createRequestHandler(options);
+  const server = http.createServer(handler);
   server.on('close', () => {
     try {
-      db.close();
+      handler._db.close();
     } catch {
       // Ignore if already closed
     }
   });
-
-  server._db = db;
+  server._db = handler._db;
   return server;
 }
 
@@ -304,7 +322,7 @@ if (require.main === module) {
     console.log('=====================================================');
     console.log(` Local URL   : http://localhost:${PORT}`);
     console.log(` LAN/Wi-Fi   : http://${lanIp}:${PORT} (scan QR di Wi-Fi sama)`);
-    console.log(` SQLite DB   : ${DB_PATH}`);
+    console.log(` DB Mode     : ${server._db.mode} (${DB_PATH})`);
     if (PUBLIC_BASE_URL) {
       console.log(` Public URL  : ${PUBLIC_BASE_URL}`);
     }
@@ -312,4 +330,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createAppServer };
+module.exports = { createAppServer, createRequestHandler };

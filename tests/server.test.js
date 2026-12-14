@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { createAppServer } = require('../server');
+const { createAppServer, createRequestHandler } = require('../server');
 const { isValidDocId, isPdfBuffer, isDocxBuffer, sanitizeFilename } = require('../src/validators');
 
 function buildMinimalPdfBase64() {
@@ -222,5 +222,44 @@ describe('Digital Signature SQLite Server API', () => {
 
     const staticRes = await fetch(`${baseUrl}/..%2Fpackage.json`);
     assert.equal(staticRes.status, 403);
+  });
+
+  it('handles Vercel pre-parsed req.body without hanging on stream', async () => {
+    const serverlessHandler = createRequestHandler({ dbPath });
+    const docId = 'DOC-20261214-VERCEL01';
+    const mockReq = {
+      method: 'POST',
+      url: '/api/documents',
+      headers: { host: 'digital-signature-fbi-06.vercel.app' },
+      body: {
+        metadata: {
+          docId,
+          docType: 'pdf',
+          signerName: 'Vercel Tester',
+          originalFilename: 'vercel.pdf',
+          signedAt: '2026-12-14T14:00:00.000Z',
+        },
+        fileBase64: buildMinimalPdfBase64(),
+      },
+    };
+
+    let statusCode = 0;
+    let bodyOut = '';
+    const mockRes = {
+      writeHead(code) {
+        statusCode = code;
+      },
+      end(chunk) {
+        bodyOut = chunk.toString();
+      },
+    };
+
+    await serverlessHandler(mockReq, mockRes);
+    serverlessHandler._db.close();
+
+    assert.equal(statusCode, 201);
+    const parsed = JSON.parse(bodyOut);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.document.docId, docId);
   });
 });

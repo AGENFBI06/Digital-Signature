@@ -620,9 +620,19 @@ async function handleFinalizeDocument() {
       }),
     });
 
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || 'Gagal menyimpan dokumen ke database.');
+    const rawText = await res.text();
+    let data = null;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      if (res.status === 413) {
+        throw new Error('Ukuran dokumen hasil melebihi batas upload Vercel (4.5 MB). Gunakan PDF/Word yang lebih kecil.');
+      }
+      throw new Error(`Server mengembalikan respons tidak valid (HTTP ${res.status}).`);
+    }
+
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || 'Gagal menyimpan dokumen ke database.');
     }
 
     const downloadFilename = `signed-${state.originalFilename}`;
@@ -842,7 +852,15 @@ function bindEvents() {
   });
 }
 
-refreshDocIdAndTimestamp();
-bindEvents();
-loadServerInfo();
-updateStepIndicators();
+function initApp() {
+  bindEvents();
+  refreshDocIdAndTimestamp();
+  updateStepIndicators();
+  loadServerInfo();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}

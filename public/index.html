@@ -37,20 +37,19 @@
   </script>
 
   <!-- Libraries: pdf-lib, pdf.js, jszip, docx-preview, signature_pad, qrcode-generator -->
-  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
   <script>
-    if (!window.PDFLib) document.write('<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"><\/script>');
-    if (!window.pdfjsLib) document.write('<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"><\/script>');
-    if (!window.JSZip) document.write('<script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"><\/script>');
-    if (!window.docx) document.write('<script src="https://unpkg.com/docx-preview@0.3.3/dist/docx-preview.min.js"><\/script>');
-    if (!window.SignaturePad) document.write('<script src="https://unpkg.com/signature_pad@4.1.7/dist/signature_pad.umd.min.js"><\/script>');
-    if (!window.qrcode) document.write('<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"><\/script>');
+    function loadScriptFallback(url) {
+      var s = document.createElement('script');
+      s.src = url;
+      document.head.appendChild(s);
+    }
   </script>
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js" onerror="loadScriptFallback('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js')"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" onerror="loadScriptFallback('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js')"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" onerror="loadScriptFallback('https://unpkg.com/jszip@3.10.1/dist/jszip.min.js')"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js" onerror="loadScriptFallback('https://unpkg.com/docx-preview@0.3.3/dist/docx-preview.min.js')"></script>
+  <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js" onerror="loadScriptFallback('https://unpkg.com/signature_pad@4.1.7/dist/signature_pad.umd.min.js')"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" onerror="loadScriptFallback('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js')"></script>
 
   <link rel="stylesheet" href="/css/styles.css" />
 </head>

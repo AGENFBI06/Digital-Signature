@@ -4,3 +4,4 @@ storage/*.db-shm
 storage/*.db-wal
 .env
 *.log
+.vercel
