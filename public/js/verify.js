@@ -110,6 +110,10 @@ async function initVerifyPage() {
 
     const btnOpenRaw = document.getElementById('btnOpenRawFile');
     const btnDownload = document.getElementById('btnDownloadVerifiedFile');
+    const btnCompare = document.getElementById('btnCompareFile');
+    if (btnCompare) {
+      btnCompare.href = `/cek?docId=${encodeURIComponent(doc.docId)}`;
+    }
     btnOpenRaw.href = fileUrl;
     btnDownload.href = `${fileUrl}?download=1`;
     btnDownload.textContent = doc.docType === 'docx' ? 'Unduh Word (.docx)' : 'Unduh PDF';

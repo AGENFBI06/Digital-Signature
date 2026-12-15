@@ -74,6 +74,9 @@ class SqliteStore {
 
       CREATE INDEX IF NOT EXISTS idx_documents_created_at
       ON documents (created_at DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_documents_signed_hash
+      ON documents (signed_hash);
     `);
   }
 
@@ -156,6 +159,19 @@ class SqliteStore {
         FROM documents WHERE doc_id = ?
       `)
       .get(docId);
+    return this.mapRow(row);
+  }
+
+  findByHash(sha256) {
+    const row = this.db
+      .prepare(`
+        SELECT doc_id, doc_type, original_filename, mime_type,
+               signer_name, signer_title, signer_email, signed_at,
+               qr_mode, page_count, signature_count, original_hash,
+               signed_hash, file_size_bytes, created_at
+        FROM documents WHERE signed_hash = ? LIMIT 1
+      `)
+      .get(sha256);
     return this.mapRow(row);
   }
 
@@ -242,6 +258,19 @@ class FallbackFileStore {
     } catch {
       return null;
     }
+  }
+
+  findByHash(sha256) {
+    const files = fs.readdirSync(this.metaDir).filter((f) => f.endsWith('.json'));
+    for (const f of files) {
+      try {
+        const meta = JSON.parse(fs.readFileSync(path.join(this.metaDir, f), 'utf8'));
+        if (meta?.signedHash === sha256) return meta;
+      } catch {
+        // skip
+      }
+    }
+    return null;
   }
 
   getFileRecord(docId) {
@@ -469,6 +498,19 @@ class TursoHttpStore {
     return this.mapRow(rows[0]);
   }
 
+  async findByHash(sha256) {
+    await this.ensureSchema();
+    const rows = await this.execSql(
+      `SELECT doc_id, doc_type, original_filename, mime_type,
+              signer_name, signer_title, signer_email, signed_at,
+              qr_mode, page_count, signature_count, original_hash,
+              signed_hash, file_size_bytes, created_at
+       FROM documents WHERE signed_hash = ? LIMIT 1`,
+      [sha256]
+    );
+    return this.mapRow(rows[0]);
+  }
+
   async getFileRecord(docId) {
     await this.ensureSchema();
     const rows = await this.execSql(
@@ -555,6 +597,10 @@ class VercelBlobStore {
     return `signflow/files/${docId}.bin`;
   }
 
+  hashKey(sha256) {
+    return `signflow/hashes/${sha256}.json`;
+  }
+
   async streamToBuffer(stream) {
     const ab = await new Response(stream).arrayBuffer();
     return Buffer.from(ab);
@@ -579,7 +625,38 @@ class VercelBlobStore {
       token: this.token,
     });
 
+    await this.blobSdk.put(this.hashKey(rec.signedHash), JSON.stringify({ docId: rec.docId }), {
+      access: 'public',
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: 'application/json',
+      token: this.token,
+    });
+
     return rec;
+  }
+
+  async findByHash(sha256) {
+    try {
+      const res = await this.blobSdk.get(this.hashKey(sha256), {
+        access: 'public',
+        useCache: false,
+        token: this.token,
+      });
+      if (res && res.statusCode === 200 && res.stream) {
+        const buf = await this.streamToBuffer(res.stream);
+        const parsed = JSON.parse(buf.toString('utf8'));
+        if (parsed?.docId) {
+          return this.getMetadata(parsed.docId);
+        }
+      }
+    } catch (err) {
+      if (err?.name !== 'BlobNotFoundError') throw err;
+    }
+
+    // Fallback scan for documents saved before hash index existed
+    const recent = await this.listRecent(50);
+    return recent.find((item) => item.signedHash === sha256) || null;
   }
 
   async getMetadata(docId) {
@@ -668,7 +745,12 @@ class VercelBlobStore {
   }
 
   async deleteDocument(docId) {
-    await this.blobSdk.del([this.metaKey(docId), this.fileKey(docId)], {
+    const existing = await this.getMetadata(docId);
+    const keys = [this.metaKey(docId), this.fileKey(docId)];
+    if (existing?.signedHash) {
+      keys.push(this.hashKey(existing.signedHash));
+    }
+    await this.blobSdk.del(keys, {
       token: this.token,
     });
     return true;
@@ -717,6 +799,11 @@ class DocumentDatabase {
   async getMetadata(docId) {
     if (!isValidDocId(docId)) return null;
     return this.backend.getMetadata(docId);
+  }
+
+  async findByHash(sha256) {
+    if (typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(sha256)) return null;
+    return this.backend.findByHash(sha256.toLowerCase());
   }
 
   async getFileRecord(docId) {

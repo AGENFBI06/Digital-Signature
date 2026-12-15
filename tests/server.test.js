@@ -332,6 +332,81 @@ describe('Digital Signature SQLite Server API', () => {
     const recent = await store.listRecent(5);
     assert.equal(recent.length, 1);
     assert.equal(recent[0].docId, 'DOC-20261214-BLOB0001');
+
+    const byHash = await store.findByHash(saved.signedHash);
+    assert.equal(byHash.docId, 'DOC-20261214-BLOB0001');
+  });
+
+  it('verifies authentic vs modified files on POST /api/verify and serves /cek', async () => {
+    const cekRes = await fetch(`${baseUrl}/cek`);
+    assert.equal(cekRes.status, 200);
+    const cekHtml = await cekRes.text();
+    assert.ok(cekHtml.includes('Verifikasi Keaslian Dokumen SignFlow'));
+
+    const docId = 'DOC-20261215-VERIFY01';
+    const pdfBuf = Buffer.concat([
+      Buffer.from(buildMinimalPdfBase64(), 'base64'),
+      Buffer.from('\n%unique-verify-test'),
+    ]);
+    const pdfB64 = pdfBuf.toString('base64');
+    const authenticHash = crypto.createHash('sha256').update(pdfBuf).digest('hex');
+
+    await fetch(`${baseUrl}/api/documents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        metadata: {
+          docId,
+          docType: 'pdf',
+          signerName: 'Dewi Lestari',
+          originalFilename: 'Perjanjian_Asli.pdf',
+          signedAt: '2026-12-15T09:00:00.000Z',
+        },
+        fileBase64: pdfB64,
+      }),
+    });
+
+    // 1. Authentic file (matching SHA-256 with docId)
+    const validWithId = await fetch(`${baseUrl}/api/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256: authenticHash, docId }),
+    });
+    const validBody = await validWithId.json();
+    assert.equal(validBody.status, 'VALID');
+    assert.equal(validBody.authentic, true);
+
+    // 2. Authentic file without docId (reverse hash lookup)
+    const validByHash = await fetch(`${baseUrl}/api/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256: authenticHash }),
+    });
+    const hashBody = await validByHash.json();
+    assert.equal(hashBody.status, 'VALID');
+    assert.equal(hashBody.document.docId, docId);
+
+    // 3. Modified file (1 byte changed -> TAMPERED)
+    const modifiedBuf = Buffer.concat([pdfBuf, Buffer.from(' ')]);
+    const modifiedHash = crypto.createHash('sha256').update(modifiedBuf).digest('hex');
+    const tamperedRes = await fetch(`${baseUrl}/api/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256: modifiedHash, docId }),
+    });
+    const tamperedBody = await tamperedRes.json();
+    assert.equal(tamperedBody.status, 'TAMPERED');
+    assert.equal(tamperedBody.authentic, false);
+
+    // 4. Unknown file without docId -> NOT_FOUND
+    const unknownRes = await fetch(`${baseUrl}/api/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256: modifiedHash }),
+    });
+    const unknownBody = await unknownRes.json();
+    assert.equal(unknownBody.status, 'NOT_FOUND');
+    assert.equal(unknownBody.authentic, false);
   });
 
   it('protects GET /api/documents, DELETE /api/documents/:id, and serves /riwayat', async () => {

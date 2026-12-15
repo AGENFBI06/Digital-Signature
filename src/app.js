@@ -299,6 +299,73 @@ function createRequestHandler(options = {}) {
         return sendJson(res, 200, { ok: true, deleted: docId });
       }
 
+      if (req.method === 'POST' && pathname === '/api/verify') {
+        let payload;
+        try {
+          payload = await parseJsonPayload(req, 64 * 1024);
+        } catch {
+          return sendError(res, 400, 'Format JSON tidak valid.');
+        }
+
+        const rawHash = typeof payload?.sha256 === 'string' ? payload.sha256.trim().toLowerCase() : '';
+        if (!/^[a-f0-9]{64}$/.test(rawHash)) {
+          return sendError(res, 400, 'Hash SHA-256 tidak valid.');
+        }
+
+        const rawDocId = typeof payload?.docId === 'string' ? payload.docId.trim() : '';
+        if (rawDocId) {
+          if (!isValidDocId(rawDocId)) {
+            return sendError(res, 400, 'Format ID dokumen tidak valid.');
+          }
+          const byId = await db.getMetadata(rawDocId);
+          if (byId) {
+            if (byId.signedHash === rawHash) {
+              return sendJson(res, 200, {
+                ok: true,
+                status: 'VALID',
+                authentic: true,
+                message:
+                  'Dokumen asli dan terverifikasi. File ini 100% identik dan belum mengalami perubahan apa pun sejak ditandatangani di SignFlow.',
+                uploadedHash: rawHash,
+                document: byId,
+              });
+            }
+            return sendJson(res, 200, {
+              ok: true,
+              status: 'TAMPERED',
+              authentic: false,
+              message:
+                'PERINGATAN: File tidak valid! Isi atau struktur file ini terindikasi telah diubah setelah ditandatangani (SHA-256 tidak cocok).',
+              uploadedHash: rawHash,
+              document: byId,
+            });
+          }
+        }
+
+        const byHash = await db.findByHash(rawHash);
+        if (byHash) {
+          return sendJson(res, 200, {
+            ok: true,
+            status: 'VALID',
+            authentic: true,
+            message:
+              'Dokumen asli dan terverifikasi. Sidik jari SHA-256 cocok dengan dokumen resmi yang ditandatangani di SignFlow.',
+            uploadedHash: rawHash,
+            document: byHash,
+          });
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          status: 'NOT_FOUND',
+          authentic: false,
+          message:
+            'File tidak valid atau tidak terdaftar di database SignFlow. Kemungkinan dokumen telah diubah setelah ditandatangani atau bukan dibuat melalui SignFlow.',
+          uploadedHash: rawHash,
+          document: null,
+        });
+      }
+
       const fileMatch = pathname.match(/^\/api\/documents\/([^/]+)\/(?:file|pdf)$/);
       if (req.method === 'GET' && fileMatch) {
         const docId = decodeURIComponent(fileMatch[1]);
@@ -326,6 +393,15 @@ function createRequestHandler(options = {}) {
 
       if (pathname.startsWith('/api/')) {
         return sendError(res, 404, 'Endpoint API tidak ditemukan.');
+      }
+
+      if (isGetOrHead && (pathname === '/cek' || pathname === '/verify')) {
+        return serveFile(
+          res,
+          path.join(publicDir, 'cek.html'),
+          publicDir,
+          'text/html; charset=utf-8'
+        );
       }
 
       if (isGetOrHead && pathname === '/riwayat') {
