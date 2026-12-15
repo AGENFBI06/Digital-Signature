@@ -14,6 +14,7 @@ const DB_PATH = process.env.DB_PATH
 const PORT = Number.parseInt(process.env.PORT || '3000', 10);
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+const HISTORY_ACCESS_KEY = (process.env.HISTORY_ACCESS_KEY || '').trim();
 const MAX_UPLOAD_BYTES = 30 * 1024 * 1024; // 30 MB
 
 /**
@@ -55,6 +56,7 @@ module.exports = {
   PORT,
   HOST,
   PUBLIC_BASE_URL,
+  HISTORY_ACCESS_KEY,
   MAX_UPLOAD_BYTES,
   getLanIpv4Address,
 };

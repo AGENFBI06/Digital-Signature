@@ -676,70 +676,6 @@ function showSuccessModal({ docId, signerName, signedHash, qrTargetUrl, verifyPa
   modal.classList.remove('hidden');
 }
 
-async function openHistoryModal() {
-  const modal = document.getElementById('historyModal');
-  const container = document.getElementById('historyListContainer');
-  container.innerHTML = '<p class="text-xs text-slate-500">Memuat riwayat dari database...</p>';
-  modal.classList.remove('hidden');
-
-  try {
-    const res = await fetch('/api/documents');
-    const data = await res.json();
-    container.innerHTML = '';
-
-    if (!data.ok || !data.documents.length) {
-      container.innerHTML =
-        '<p class="text-xs text-slate-500 text-center py-6">Belum ada dokumen tersimpan di database.</p>';
-      return;
-    }
-
-    data.documents.forEach((doc) => {
-      const row = document.createElement('div');
-      row.className =
-        'p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3';
-
-      const info = document.createElement('div');
-      info.className = 'min-w-0';
-      const title = document.createElement('p');
-      title.className = 'text-xs font-bold text-slate-900 truncate';
-      title.textContent = `[${(doc.docType || 'pdf').toUpperCase()}] ${doc.originalFilename}`;
-
-      const sub = document.createElement('p');
-      sub.className = 'text-[11px] text-slate-500 mt-0.5';
-      sub.textContent = `${doc.signerName} • ${doc.docId}`;
-
-      info.appendChild(title);
-      info.appendChild(sub);
-
-      const actions = document.createElement('div');
-      actions.className = 'flex items-center gap-2 shrink-0';
-
-      const verifyBtn = document.createElement('a');
-      verifyBtn.href = `/verify/${doc.docId}`;
-      verifyBtn.target = '_blank';
-      verifyBtn.rel = 'noopener noreferrer';
-      verifyBtn.className =
-        'px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100';
-      verifyBtn.textContent = 'Pratinjau QR';
-
-      const dlBtn = document.createElement('a');
-      dlBtn.href = `/api/documents/${doc.docId}/file?download=1`;
-      dlBtn.className =
-        'px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700';
-      dlBtn.textContent = 'Unduh';
-
-      actions.appendChild(verifyBtn);
-      actions.appendChild(dlBtn);
-      row.appendChild(info);
-      row.appendChild(actions);
-      container.appendChild(row);
-    });
-  } catch {
-    container.innerHTML =
-      '<p class="text-xs text-rose-600">Gagal memuat riwayat dokumen dari database.</p>';
-  }
-}
-
 function bindEvents() {
   document.getElementById('btnUploadDoc').addEventListener('click', () => docFileInput.click());
   document.getElementById('btnEmptyUpload').addEventListener('click', () => docFileInput.click());
@@ -846,9 +782,27 @@ function bindEvents() {
   document.getElementById('btnCloseSuccessModal').addEventListener('click', () => {
     document.getElementById('successModal').classList.add('hidden');
   });
-  document.getElementById('btnHistory').addEventListener('click', openHistoryModal);
-  document.getElementById('btnCloseHistoryModal').addEventListener('click', () => {
-    document.getElementById('historyModal').classList.add('hidden');
+
+  // Discreet admin shortcut to open protected history page (/riwayat)
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      window.location.href = '/riwayat';
+    }
+  });
+  let logoTapCount = 0;
+  let logoTapTimer = null;
+  document.getElementById('brandLogoTrigger')?.addEventListener('click', () => {
+    logoTapCount += 1;
+    clearTimeout(logoTapTimer);
+    if (logoTapCount >= 5) {
+      logoTapCount = 0;
+      window.location.href = '/riwayat';
+      return;
+    }
+    logoTapTimer = setTimeout(() => {
+      logoTapCount = 0;
+    }, 1500);
   });
 }
 

@@ -73,7 +73,7 @@ describe('Digital Signature SQLite Server API', () => {
   before(async () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'signflow-db-test-'));
     dbPath = path.join(tempDir, 'test.db');
-    server = createAppServer({ dbPath });
+    server = createAppServer({ dbPath, historyAccessKey: 'SECRET-TEST-KEY' });
     await new Promise((resolve) => {
       server.listen(0, '127.0.0.1', () => {
         const { port } = server.address();
@@ -332,5 +332,53 @@ describe('Digital Signature SQLite Server API', () => {
     const recent = await store.listRecent(5);
     assert.equal(recent.length, 1);
     assert.equal(recent[0].docId, 'DOC-20261214-BLOB0001');
+  });
+
+  it('protects GET /api/documents, DELETE /api/documents/:id, and serves /riwayat', async () => {
+    const riwayatRes = await fetch(`${baseUrl}/riwayat`);
+    assert.equal(riwayatRes.status, 200);
+    const html = await riwayatRes.text();
+    assert.ok(html.includes('Akses Khusus Riwayat Dokumen'));
+
+    // Public access without key is blocked
+    const noKeyRes = await fetch(`${baseUrl}/api/documents`);
+    assert.equal(noKeyRes.status, 401);
+
+    const wrongKeyRes = await fetch(`${baseUrl}/api/documents`, {
+      headers: { 'x-history-key': 'WRONG-KEY' },
+    });
+    assert.equal(wrongKeyRes.status, 401);
+
+    // Authorized access succeeds
+    const okRes = await fetch(`${baseUrl}/api/documents`, {
+      headers: { 'x-history-key': 'SECRET-TEST-KEY' },
+    });
+    assert.equal(okRes.status, 200);
+    const listBody = await okRes.json();
+    assert.equal(listBody.ok, true);
+    assert.ok(listBody.documents.length >= 1);
+
+    // Delete requires access key
+    const targetId = listBody.documents[0].docId;
+    const unauthDel = await fetch(`${baseUrl}/api/documents/${targetId}`, { method: 'DELETE' });
+    assert.equal(unauthDel.status, 401);
+
+    const authDel = await fetch(`${baseUrl}/api/documents/${targetId}`, {
+      method: 'DELETE',
+      headers: { 'x-history-key': 'SECRET-TEST-KEY' },
+    });
+    assert.equal(authDel.status, 200);
+    const afterDel = await fetch(`${baseUrl}/api/documents/${targetId}`);
+    assert.equal(afterDel.status, 404);
+
+    // Disabled when HISTORY_ACCESS_KEY is unset
+    const disabledServer = createAppServer({ dbPath, historyAccessKey: '' });
+    await new Promise((r) => disabledServer.listen(0, '127.0.0.1', r));
+    const disabledPort = disabledServer.address().port;
+    const disabledRes = await fetch(`http://127.0.0.1:${disabledPort}/api/documents`, {
+      headers: { 'x-history-key': 'ANY' },
+    });
+    assert.equal(disabledRes.status, 403);
+    await new Promise((r) => disabledServer.close(r));
   });
 });

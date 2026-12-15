@@ -206,6 +206,11 @@ class SqliteStore {
     return rows.map((row) => this.mapRow(row));
   }
 
+  deleteDocument(docId) {
+    const info = this.db.prepare('DELETE FROM documents WHERE doc_id = ?').run(docId);
+    return info.changes > 0;
+  }
+
   close() {
     this.db.close();
   }
@@ -280,6 +285,22 @@ class FallbackFileStore {
     }
     list.sort((a, b) => new Date(b.storedAt || 0) - new Date(a.storedAt || 0));
     return list.slice(0, limit);
+  }
+
+  deleteDocument(docId) {
+    let removed = false;
+    for (const target of [
+      path.join(this.metaDir, `${docId}.json`),
+      path.join(this.blobDir, `${docId}.bin`),
+    ]) {
+      try {
+        fs.unlinkSync(target);
+        removed = true;
+      } catch {
+        // ignore missing
+      }
+    }
+    return removed;
   }
 
   close() {}
@@ -500,6 +521,12 @@ class TursoHttpStore {
     return rows.map((r) => this.mapRow(r));
   }
 
+  async deleteDocument(docId) {
+    await this.ensureSchema();
+    await this.execSql('DELETE FROM documents WHERE doc_id = ?', [docId]);
+    return true;
+  }
+
   close() {}
 }
 
@@ -640,6 +667,13 @@ class VercelBlobStore {
     return items.filter(Boolean);
   }
 
+  async deleteDocument(docId) {
+    await this.blobSdk.del([this.metaKey(docId), this.fileKey(docId)], {
+      token: this.token,
+    });
+    return true;
+  }
+
   close() {}
 }
 
@@ -697,6 +731,11 @@ class DocumentDatabase {
 
   async listRecent(limit = 15) {
     return this.backend.listRecent(limit);
+  }
+
+  async deleteDocument(docId) {
+    if (!isValidDocId(docId)) return false;
+    return this.backend.deleteDocument(docId);
   }
 
   close() {

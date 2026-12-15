@@ -1,4 +1,5 @@
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
@@ -7,6 +8,7 @@ const {
   DB_PATH,
   PORT,
   PUBLIC_BASE_URL,
+  HISTORY_ACCESS_KEY,
   MAX_UPLOAD_BYTES,
   getLanIpv4Address,
 } = require('./config');
@@ -137,6 +139,38 @@ function resolvePublicOrigin(req) {
   return `${protoHeader}://${hostHeader}`;
 }
 
+function verifyHistoryAccess(req, expectedKey) {
+  if (!expectedKey) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Akses riwayat dinonaktifkan. Atur HISTORY_ACCESS_KEY pada server untuk membukanya.',
+    };
+  }
+
+  const headerKey = req.headers['x-history-key'];
+  const authHeader = req.headers.authorization;
+  let provided = '';
+
+  if (typeof headerKey === 'string' && headerKey.trim()) {
+    provided = headerKey.trim();
+  } else if (typeof authHeader === 'string' && authHeader.toLowerCase().startsWith('bearer ')) {
+    provided = authHeader.slice(7).trim();
+  }
+
+  if (!provided) {
+    return { ok: false, status: 401, error: 'Kode akses khusus riwayat diperlukan.' };
+  }
+
+  const expectedDigest = crypto.createHash('sha256').update(expectedKey).digest();
+  const providedDigest = crypto.createHash('sha256').update(provided).digest();
+  if (!crypto.timingSafeEqual(expectedDigest, providedDigest)) {
+    return { ok: false, status: 401, error: 'Kode akses khusus riwayat salah.' };
+  }
+
+  return { ok: true };
+}
+
 function createRequestHandler(options = {}) {
   const defaultDbPath = process.env.VERCEL ? '/tmp/signflow.db' : DB_PATH;
   const dbPath = options.dbPath || defaultDbPath;
@@ -178,7 +212,14 @@ function createRequestHandler(options = {}) {
       }
 
       if (req.method === 'GET' && pathname === '/api/documents') {
-        const items = await db.listRecent(15);
+        const expectedKey = String(
+          options.historyAccessKey ?? process.env.HISTORY_ACCESS_KEY ?? HISTORY_ACCESS_KEY ?? ''
+        ).trim();
+        const auth = verifyHistoryAccess(req, expectedKey);
+        if (!auth.ok) {
+          return sendError(res, auth.status, auth.error);
+        }
+        const items = await db.listRecent(50);
         return sendJson(res, 200, { ok: true, documents: items });
       }
 
@@ -242,6 +283,22 @@ function createRequestHandler(options = {}) {
         return sendJson(res, 200, { ok: true, document: record });
       }
 
+      if (req.method === 'DELETE' && metaMatch) {
+        const expectedKey = String(
+          options.historyAccessKey ?? process.env.HISTORY_ACCESS_KEY ?? HISTORY_ACCESS_KEY ?? ''
+        ).trim();
+        const auth = verifyHistoryAccess(req, expectedKey);
+        if (!auth.ok) {
+          return sendError(res, auth.status, auth.error);
+        }
+        const docId = decodeURIComponent(metaMatch[1]);
+        if (!isValidDocId(docId)) {
+          return sendError(res, 400, 'ID dokumen tidak valid.');
+        }
+        await db.deleteDocument(docId);
+        return sendJson(res, 200, { ok: true, deleted: docId });
+      }
+
       const fileMatch = pathname.match(/^\/api\/documents\/([^/]+)\/(?:file|pdf)$/);
       if (req.method === 'GET' && fileMatch) {
         const docId = decodeURIComponent(fileMatch[1]);
@@ -269,6 +326,15 @@ function createRequestHandler(options = {}) {
 
       if (pathname.startsWith('/api/')) {
         return sendError(res, 404, 'Endpoint API tidak ditemukan.');
+      }
+
+      if (isGetOrHead && pathname === '/riwayat') {
+        return serveFile(
+          res,
+          path.join(publicDir, 'riwayat.html'),
+          publicDir,
+          'text/html; charset=utf-8'
+        );
       }
 
       const verifyMatch = pathname.match(/^\/verify\/([^/]+)$/);
